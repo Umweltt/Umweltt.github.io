@@ -287,6 +287,18 @@ h2{font-weight:700;font-size:15px}
 .hintbar{border:0;border-radius:16px}
 .sph{border-radius:20px}
 .prog .track{height:6px}
+.shift{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;padding:16px 20px;margin-bottom:12px}
+.shift b{font-size:16px;font-weight:600}
+.shift .mt{font-size:14px;font-weight:500;color:var(--accent,#2f8f78)}
+.shift.off{justify-content:center;padding:28px 20px}
+.shift.off b{font-size:18px;color:var(--accent,#2f8f78)}
+.wsched{overflow:hidden;margin-bottom:12px}
+.wrow{display:grid;grid-template-columns:64px 74px 1fr;gap:10px;align-items:baseline;padding:11px 20px;border-top:1px solid var(--line);font-size:14px}
+.wrow .wd{font-weight:600;text-transform:lowercase}
+.wrow .wsh{font-weight:500}
+.wrow .wmt{color:var(--accent,#2f8f78);font-weight:500}
+.wrow.off{opacity:.45}
+.wrow.now{background:var(--soft)}
 </style>
 </head>
 <body>
@@ -299,6 +311,7 @@ h2{font-weight:700;font-size:15px}
     </div>
     <div class="chips" id="dayChips"></div>
     <div class="prog"><span class="label">День</span><span class="track"><i id="dayBar"></i></span><span class="num" id="dayNum"></span></div>
+    <div id="dayShift"></div>
     <div id="dayEvent"></div>
     <div id="dayDue"></div>
     <div class="card" id="dayBlocks" style="overflow:hidden"></div>
@@ -310,6 +323,7 @@ h2{font-weight:700;font-size:15px}
       <div class="navp"><button class="ib" id="wPrev" type="button" aria-label="Предыдущая неделя">‹</button><button class="ib" id="wNext" type="button" aria-label="Следующая неделя">›</button></div>
     </div>
     <div class="prog"><span class="label">Неделя</span><span class="track"><i id="weekBar"></i></span><span class="num" id="weekNum"></span></div>
+    <div id="weekShift"></div>
     <div id="weekBlocks" class="view"></div>
   </section>
 
@@ -556,6 +570,35 @@ h2{font-weight:700;font-size:15px}
   /* ================= состояние ================= */
   var db=null, user=null, me=null, readOnly=false, marks={}, profs={}, view='day', draft={}, collapsed={};
   function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+
+  // ---- личный график: ссылка вида ?sofya ----
+  var SCHED_URL='';  // опубликованная Google Таблица (CSV); пусто — берём встроенный график
+  var SCHED_CSV="2026,пн,вт,ср,чт,пт,сб,вс\n2026,30.11,1.12,2.12,3.12,4.12,5.12,6.12\nГрудина Кристина,10-19,9-18,9-18,,11-20,9-18,\nПланерка упр,,14:45,,,,,\nГафиятуллин Ришат,8-17,8-16,16-24,11-19,,11-19,\nПланерка упр,,,,,,,\nЗахарова Софья,9-18,10-19,16-24,,10-19,8-16,\nПланерка упр,,12-14:30 STAFF ONLY,,,15:30,,\nСластён Елена,10-19,8-17,7-16,вых,9-18,9-18,вых\nПланерка упр,14/45,12-14:30 STAFF ONLY,,,,,\nСухарева Валерия,,10-18,10-19,9-19,,8-17,8-18\nПланерка упр,,14:40,,16-18:30 STAFF ONLY,,,";
+  function parseCSV(t){var rows=[],r=[],f='',q=false;for(var i=0;i<t.length;i++){var c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}else if(c==='"')q=true;else if(c===','){r.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;r.push(f);rows.push(r);r=[];f=''}else f+=c}if(f||r.length){r.push(f);rows.push(r)}return rows}
+  function translit(s){var m={'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'e','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sch','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya'};return String(s).toLowerCase().split('').map(function(c){return m[c]!==undefined?m[c]:(/[a-z0-9]/.test(c)?c:'')}).join('')}
+  function buildSched(rows){
+    var people={},cols=null,cur=null,now=new Date();
+    rows.forEach(function(r){
+      var dts=r.slice(1).map(function(x){var m=/^\s*(\d{1,2})\.(\d{1,2})\s*$/.exec(x||'');return m?[+m[1],+m[2]]:null});
+      if(dts.filter(Boolean).length>=3){cols=dts.map(function(m){if(!m)return null;var best=null;[now.getFullYear()-1,now.getFullYear(),now.getFullYear()+1].forEach(function(y){var d=new Date(y,m[1]-1,m[0]);if(!best||Math.abs(d-now)<Math.abs(best-now))best=d});return iso(best)});cur=null;return}
+      if(!cols)return;
+      var a=(r[0]||'').trim();if(!a)return;
+      if(/^планерка/i.test(a)){if(cur)r.slice(1).forEach(function(v,i){v=(v||'').trim();if(v&&cols[i]){cur.days[cols[i]]=cur.days[cols[i]]||{};cur.days[cols[i]].mt=v}});return}
+      var w=a.split(/\s+/),first=w.length>1?w[1]:w[0],slug=translit(first);
+      cur=people[slug]||(people[slug]={name:a,first:first,days:{}});
+      r.slice(1).forEach(function(v,i){if(cols[i]){cur.days[cols[i]]=cur.days[cols[i]]||{};cur.days[cols[i]].sh=(v||'').trim()}});
+    });
+    return people;
+  }
+  var PEOPLE=buildSched(parseCSV(ls('umwelt.sched')||SCHED_CSV));
+  var MY='';
+  try{var qs=decodeURIComponent((location.search||'').replace(/^\?/,'').split('&')[0]||'').toLowerCase();if(qs.indexOf('=')>=0)qs=qs.split('=')[1];qs=translit(qs);if(qs){MY=qs;ls('umwelt.me',qs)}else MY=ls('umwelt.me')||''}catch(e){}
+  function myP(){return PEOPLE[MY]||null}
+  function dayInfo(d){var p=myP();if(!p)return null;var x=p.days[iso(d)];if(!x)return null;var sh=x.sh||'';return {off:!sh||/вых/i.test(sh),sh:sh,mt:x.mt||''}}
+  function isOff(d){var x=dayInfo(d);return !!(x&&x.off)}
+  function fmtSh(v){return String(v).replace(/\s*-\s*/g,'–')}
+  function fmtMt(v){v=String(v).trim();if(/staff\s*only/i.test(v))return 'STAFF ONLY '+fmtSh(v.replace(/staff\s*only/i,'').trim());return 'Планёрка '+fmtSh(v.replace('/',':'))}
+  if(SCHED_URL){try{fetch(SCHED_URL,{cache:'no-store'}).then(function(r){return r.ok?r.text():null}).then(function(t){if(!t)return;var P=buildSched(parseCSV(t));if(Object.keys(P).length){PEOPLE=P;ls('umwelt.sched',t);render()}}).catch(function(){})}catch(e){}}
   function status(t){$('status').textContent=t||''}
   function locked(){return (window.claude&&window.claude.use&&!db)||readOnly}
   function fail(e){
@@ -663,6 +706,9 @@ h2{font-weight:700;font-size:15px}
     $('dayEyebrow').textContent=(iso(selDay)===iso(today)?'Сегодня · ':'')+WDF[selDay.getDay()];
     $('dayTitle').textContent=selDay.getDate()+' '+MON[selDay.getMonth()];
     var mk=ym(selDay), r=calculate(mk), ids=[], ev=eventOf(selDay), light=selDay.getDate()<=2;
+    var DI=dayInfo(selDay), P0=myP();
+    $('dayShift').innerHTML=DI?(DI.off?'<div class="card shift off"><b>Выходной</b></div>':'<div class="card shift"><b>'+esc(P0.first)+' · смена '+esc(fmtSh(DI.sh))+'</b>'+(DI.mt?'<span class="mt">'+esc(fmtMt(DI.mt))+'</span>':'')+'</div>'):'';
+    ['dayDue','dayBlocks','dayChips','dayEvent'].forEach(function(id){$(id).hidden=!!(DI&&DI.off)}); $('dayBar').parentNode.parentNode.hidden=!!(DI&&DI.off);
     $('dayEvent').innerHTML=ev?'<div class="event" style="--c:'+ev.c+';--cl:'+ev.cl+'"><span class="ei"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+ev.ic+'</svg></span><div><b>'+ev.t+'</b></div></div>':'';
 
     // задачи недели и месяца на сегодня + перенесённые
@@ -677,8 +723,8 @@ h2{font-weight:700;font-size:15px}
       list.forEach(function(t){var c=ch[t.id];if(!c){left.push(t);return}var dt=c.at?iso(new Date(c.at)):'';if(dt===today0)doneT.push({t:t,c:c});else before++});
       // равномерная норма: в дни инвентаризации и закрытия по 1, остальное поровну
       var N=list.length, hv=[], lc=0, q=0;
-      for(var d=new Date(start);d<=end;d=addDays(d,1)){if(isLight(d))lc++;else hv.push(iso(d))}
-      if(light)q=1;else{var rest=Math.max(0,N-lc),k=hv.length,i=hv.indexOf(today0);q=k?Math.floor((i+1)*rest/k)-Math.floor(i*rest/k):0}
+      for(var d=new Date(start);d<=end;d=addDays(d,1)){if(isOff(d))continue;if(isLight(d))lc++;else hv.push(iso(d))}
+      if(isOff(selDay))q=0;else if(light)q=1;else{var rest=Math.max(0,N-lc),k=hv.length,i=hv.indexOf(today0);q=k&&i>=0?Math.floor((i+1)*rest/k)-Math.floor(i*rest/k):0}
       return {f:f,key:key,ch:ch,doneT:doneT,left:left,q:q};
     }
     var PW=period('w'), PM=period('m');
@@ -737,6 +783,11 @@ h2{font-weight:700;font-size:15px}
     var a=selWeek, b=addDays(selWeek,6);
     $('weekTitle').textContent=a.getDate()+(a.getMonth()!==b.getMonth()?' '+MON[a.getMonth()]:'')+' – '+b.getDate()+' '+MON[b.getMonth()];
     renderChecklist('w',$('weekBlocks'),$('weekBar'),$('weekNum'),ym(selWeek));
+    var P1=myP(), wh='';
+    if(P1){var any=false;for(var i=0;i<7;i++){var d=addDays(selWeek,i),x=dayInfo(d);if(x)any=true;
+      wh+='<div class="wrow'+(x&&x.off?' off':'')+(iso(d)===iso(today)?' now':'')+'"><span class="wd">'+WDF[d.getDay()].slice(0,2)+' '+d.getDate()+'</span><span class="wsh">'+(x?(x.off?'выходной':esc(fmtSh(x.sh))):'—')+'</span><span class="wmt">'+(x&&x.mt&&!x.off?esc(fmtMt(x.mt)):'')+'</span></div>'}
+      wh=any?'<div class="card wsched"><div class="dueh"><div><h2>Мой график</h2></div></div>'+wh+'</div>':''}
+    $('weekShift').innerHTML=wh;
   }
   function renderMonth(){
     $('monthTitle').textContent=MONN[selMonth.getMonth()]+' '+selMonth.getFullYear();
@@ -898,6 +949,5 @@ h2{font-weight:700;font-size:15px}
   window.__umweltCheck={calculate:calculate,setFacts:function(mk,f){draft[mk]=f;return calculate(mk)},setBonus:function(mk,b){marks['kpi-'+mk]=Object.assign({},doc('kpi-'+mk),{bonus:b});return calculate(mk)}};
 })();
 </script>
-
 </body>
 </html>
