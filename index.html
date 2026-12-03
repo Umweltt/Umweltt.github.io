@@ -299,6 +299,13 @@ h2{font-weight:700;font-size:15px}
 .wrow .wmt{color:var(--accent,#2f8f78);font-weight:500}
 .wrow.off{opacity:.45}
 .wrow.now{background:var(--soft)}
+.mine{margin-bottom:12px}
+.myt{grid-template-columns:3px 1fr auto}
+.mya{display:flex;align-items:center;gap:6px}
+.myx{width:26px;height:26px;border:0;background:transparent;color:var(--muted);font-size:20px;line-height:1;padding:0;cursor:pointer}
+.myadd{display:flex;gap:8px;padding:10px 16px 14px;border-top:1px solid var(--line)}
+.myadd input{flex:1;min-width:0;border:0;background:var(--soft);border-radius:999px;padding:11px 16px;font:inherit;font-size:15px;color:var(--ink);outline:none}
+.myadd button{width:42px;height:42px;border-radius:50%;border:0;background:var(--accent,#2f8f78);color:#fff;font-size:22px;line-height:1;cursor:pointer;flex:none}
 </style>
 </head>
 <body>
@@ -314,6 +321,7 @@ h2{font-weight:700;font-size:15px}
     <div id="dayShift"></div>
     <div id="dayEvent"></div>
     <div id="dayDue"></div>
+    <div id="dayMine"></div>
     <div class="card" id="dayBlocks" style="overflow:hidden"></div>
   </section>
 
@@ -594,6 +602,11 @@ h2{font-weight:700;font-size:15px}
   var MY='';
   try{var qs=decodeURIComponent((location.search||'').replace(/^\?/,'').split('&')[0]||'').toLowerCase();if(qs.indexOf('=')>=0)qs=qs.split('=')[1];qs=translit(qs);if(qs){MY=qs;ls('umwelt.me',qs)}else MY=ls('umwelt.me')||''}catch(e){}
   function myP(){return PEOPLE[MY]||null}
+  // ---- мои задачи: свои дополнительные задачи, хранятся на устройстве ----
+  function myKey(){return 'umwelt.my'+(MY?'.'+MY:'')}
+  function myTasks(){try{return JSON.parse(ls(myKey())||'[]')||[]}catch(e){return []}}
+  function mySave(L){ls(myKey(),JSON.stringify(L))}
+  function myFor(d){var k=iso(d);return myTasks().filter(function(t){return t.done?iso(new Date(t.done))===k:t.d<=k&&k>=iso(today)||t.d===k})}
   function dayInfo(d){var p=myP();if(!p)return null;var x=p.days[iso(d)];if(!x)return null;var sh=x.sh||'';return {off:!sh||/вых/i.test(sh),sh:sh,mt:x.mt||''}}
   function isOff(d){var x=dayInfo(d);return !!(x&&x.off)}
   function fmtSh(v){return String(v).replace(/\s*-\s*/g,'–')}
@@ -759,6 +772,9 @@ h2{font-weight:700;font-size:15px}
     })();
     var due=PW.doneT.concat(PM.doneT).map(function(x){return {t:x.t,on:true}}), dueN=PW.q+PM.q, dueD=Math.min(PW.doneT.length,PW.q)+Math.min(PM.doneT.length,PM.q)+actD; dueN+=actQ;
     $('dayDue').innerHTML=dh;
+    var MT=myFor(selDay), myD=MT.filter(function(t){return t.done}).length;
+    $('dayMine').innerHTML='<div class="card mine" style="overflow:hidden;--c:var(--accent,#2f8f78);--cl:var(--soft)"><div class="dueh"><div><h2>Мои задачи</h2></div>'+(MT.length?'<span class="num">'+myD+'/'+MT.length+'</span>':'')+'</div>'+MT.map(function(t){return '<div class="due myt'+(t.done?' done':'')+'"><span class="bar"></span><div style="min-width:0"><div class="tt">'+esc(t.t)+'</div></div><span class="mya">'+(t.done?'':'<button class="myx" type="button" data-myx="'+t.id+'" aria-label="Удалить">×</button>')+'<button class="ck" type="button" data-my="'+t.id+'" aria-pressed="'+!!t.done+'" aria-label="Готово: '+esc(t.t)+'"></button></span></div>'}).join('')+'<form class="myadd" id="myForm"><input id="myIn" type="text" placeholder="Добавить задачу" autocomplete="off" enterkeyhint="done"><button type="submit" aria-label="Добавить">+</button></form></div>';
+    dueN+=MT.length; dueD+=myD;
 
     // расписание ежедневных задач
     var key='d-'+iso(selDay), ch=doc(key).checks||{}, list=byF('d').slice().sort(function(a,b){return hhmm(AT[a.id]||'23:59')-hhmm(AT[b.id]||'23:59')}), done=0;
@@ -871,6 +887,7 @@ h2{font-weight:700;font-size:15px}
     $('shiftsIn').disabled=locked();
   }
 
+  document.addEventListener('submit',function(e){if(e.target.id!=='myForm')return;e.preventDefault();var v=($('myIn').value||'').trim();if(!v)return;var L=myTasks();L.push({id:'t'+Date.now().toString(36),t:v.slice(0,200),d:iso(selDay),done:null});mySave(L);render();setTimeout(function(){var i=$('myIn');if(i)i.focus()},0)});
   var VIEWS=['day','week','month','umw','eval','score'];
   function render(){({day:renderDay,week:renderWeek,month:renderMonth,umw:function(){renderUmw();renderAct()},eval:renderEval,score:renderScore})[view]()}
   function show(v){
@@ -883,6 +900,8 @@ h2{font-weight:700;font-size:15px}
   /* ================= события ================= */
   document.querySelector('.navin').addEventListener('click',function(e){var t=e.target.closest('.tab');if(t)show(t.dataset.v)});
   document.addEventListener('click',function(e){
+    var mb=e.target.closest('[data-my]');if(mb){var L=myTasks();L.forEach(function(t){if(t.id===mb.dataset.my)t.done=t.done?null:new Date().toISOString()});mySave(L);render();return}
+    var mx=e.target.closest('[data-myx]');if(mx){mySave(myTasks().filter(function(t){return t.id!==mx.dataset.myx}));render();return}
     var c=e.target.closest('.ck[data-t]');
     if(c){if(locked())return;var id=c.dataset.k||curKey(c.dataset.f),on=!!((doc(id).checks||{})[c.dataset.t]);writeField(id,'checks',c.dataset.t,on?null:{by:me&&me.id||null,at:new Date().toISOString()});render();return}
     var sp=e.target.closest('[data-sph]'); if(sp){uSph=sp.dataset.sph;render();return}
